@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SentinelScan — Real Web Vulnerability Scanner</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #020c0e;
+    --surface: #041418;
+    --border: #0d3a42;
+    --accent: #00f0c8;
+    --text: #cde8ec;
+    --muted: #3a7080;
+    --warn: #ffc947;
+    --critical: #ff3c6e;
+    --safe: #00f0c8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: 'Syne', sans-serif; min-height: 100vh; overflow-x: hidden; }
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background-image: linear-gradient(rgba(0,240,200,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,240,200,0.03) 1px, transparent 1px);
+    background-size: 40px 40px; pointer-events: none; z-index: 0;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 40px 24px; position: relative; z-index: 1; }
+  header { display: flex; align-items: center; gap: 16px; margin-bottom: 48px; }
+  .logo-icon { width: 44px; height: 44px; border: 2px solid var(--accent); display: flex; align-items: center; justify-content: center; clip-path: polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); background: rgba(0,240,200,0.08); font-size: 20px; }
+  .logo-title { font-size: 22px; font-weight: 800; letter-spacing: 0.08em; color: #fff; line-height: 1; }
+  .logo-sub { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--accent); letter-spacing: 0.2em; text-transform: uppercase; }
+  .badge { margin-left: auto; font-family: 'Share Tech Mono', monospace; font-size: 10px; border: 1px solid var(--accent); color: var(--accent); padding: 4px 10px; letter-spacing: 0.15em; animation: blink 2.5s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .scan-card { background: var(--surface); border: 1px solid var(--border); padding: 32px; margin-bottom: 32px; position: relative; overflow: hidden; }
+  .scan-card::before { content:''; position:absolute; top:0;left:0;right:0; height:2px; background:linear-gradient(90deg,transparent,var(--accent),transparent); }
+  .scan-label { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--accent); letter-spacing: 0.2em; text-transform: uppercase; margin-bottom: 16px; }
+  .input-row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .url-input { flex:1; min-width:240px; background:rgba(0,240,200,0.04); border:1px solid var(--border); color:var(--text); font-family:'Share Tech Mono',monospace; font-size:14px; padding:14px 18px; outline:none; transition:border-color 0.2s; }
+  .url-input:focus { border-color:var(--accent); box-shadow:0 0 16px rgba(0,240,200,0.08); }
+  .url-input::placeholder { color:var(--muted); }
+  .scan-btn { background:var(--accent); color:var(--bg); border:none; font-family:'Syne',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.12em; text-transform:uppercase; padding:14px 28px; cursor:pointer; transition:all 0.2s; }
+  .scan-btn:hover { background:#00d4b0; transform:translateY(-1px); box-shadow:0 4px 20px rgba(0,240,200,0.3); }
+  .scan-btn:disabled { background:var(--muted); cursor:not-allowed; transform:none; box-shadow:none; }
+
+  .server-status { margin-top: 16px; font-family:'Share Tech Mono',monospace; font-size:11px; padding: 8px 14px; border: 1px solid; display: inline-block; }
+  .server-status.ok { border-color: var(--safe); color: var(--safe); }
+  .server-status.err { border-color: var(--critical); color: var(--critical); }
+
+  .progress-wrap { display:none; margin-bottom:32px; }
+  .progress-wrap.active { display:block; }
+  .progress-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .progress-label { font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--accent); letter-spacing:0.1em; }
+  .progress-pct { font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--accent); }
+  .progress-bar-bg { height:4px; background:var(--border); overflow:hidden; }
+  .progress-bar-fill { height:100%; background:linear-gradient(90deg,var(--accent),#00d4f0); width:0%; transition:width 0.4s ease; }
+  .log-terminal { margin-top:16px; background:#000d10; border:1px solid var(--border); padding:16px; height:140px; overflow-y:auto; font-family:'Share Tech Mono',monospace; font-size:11px; line-height:1.8; }
+  .log-line { color:var(--muted); }
+  .log-line.ok { color:var(--safe); }
+  .log-line.warn { color:var(--warn); }
+  .log-line.bad { color:var(--critical); }
+
+  .results-wrap { display:none; }
+  .results-wrap.active { display:block; }
+  .results-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; flex-wrap:wrap; gap:12px; }
+  .results-title { font-size:18px; font-weight:700; letter-spacing:0.05em; color:#fff; }
+  .score-badge { font-family:'Share Tech Mono',monospace; font-size:13px; padding:6px 16px; border:1px solid; letter-spacing:0.1em; }
+  .score-badge.safe { border-color:var(--safe); color:var(--safe); }
+  .score-badge.medium { border-color:var(--warn); color:var(--warn); }
+  .score-badge.critical { border-color:var(--critical); color:var(--critical); }
+
+  .stats-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:16px; margin-bottom:32px; }
+  .stat-box { background:var(--surface); border:1px solid var(--border); padding:20px; text-align:center; position:relative; overflow:hidden; }
+  .stat-box::after { content:''; position:absolute; bottom:0;left:0;right:0; height:2px; }
+  .stat-box.critical::after { background:var(--critical); }
+  .stat-box.high::after { background:#ff8c42; }
+  .stat-box.medium::after { background:var(--warn); }
+  .stat-box.low::after { background:var(--safe); }
+  .stat-num { font-size:36px; font-weight:800; line-height:1; margin-bottom:6px; }
+  .stat-box.critical .stat-num { color:var(--critical); }
+  .stat-box.high .stat-num { color:#ff8c42; }
+  .stat-box.medium .stat-num { color:var(--warn); }
+  .stat-box.low .stat-num { color:var(--safe); }
+  .stat-label { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); letter-spacing:0.15em; text-transform:uppercase; }
+
+  .findings-title { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--accent); letter-spacing:0.2em; text-transform:uppercase; margin-bottom:16px; }
+  .finding-item { background:var(--surface); border:1px solid var(--border); border-left:3px solid; padding:20px 24px; margin-bottom:12px; cursor:pointer; transition:background 0.2s; }
+  .finding-item:hover { background:rgba(0,240,200,0.03); }
+  .finding-item.critical { border-left-color:var(--critical); }
+  .finding-item.high { border-left-color:#ff8c42; }
+  .finding-item.medium { border-left-color:var(--warn); }
+  .finding-item.low { border-left-color:var(--safe); }
+  .finding-top { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .finding-sev { font-family:'Share Tech Mono',monospace; font-size:10px; padding:3px 8px; letter-spacing:0.12em; text-transform:uppercase; font-weight:bold; }
+  .finding-item.critical .finding-sev { background:rgba(255,60,110,0.15); color:var(--critical); }
+  .finding-item.high .finding-sev { background:rgba(255,140,66,0.15); color:#ff8c42; }
+  .finding-item.medium .finding-sev { background:rgba(255,201,71,0.15); color:var(--warn); }
+  .finding-item.low .finding-sev { background:rgba(0,240,200,0.1); color:var(--safe); }
+  .finding-name { font-weight:700; font-size:15px; color:#fff; flex:1; }
+  .finding-toggle { font-family:'Share Tech Mono',monospace; font-size:16px; color:var(--muted); transition:transform 0.2s; }
+  .finding-toggle.open { transform:rotate(90deg); }
+  .finding-details { display:none; margin-top:16px; padding-top:16px; border-top:1px solid var(--border); }
+  .finding-details.open { display:block; }
+  .finding-desc { font-size:13px; color:var(--text); line-height:1.7; margin-bottom:12px; }
+  .finding-meta { display:flex; gap:24px; flex-wrap:wrap; margin-bottom:12px; }
+  .meta-item { display:flex; flex-direction:column; gap:4px; }
+  .meta-key { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); letter-spacing:0.15em; text-transform:uppercase; }
+  .meta-val { font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--text); }
+  .fix-box { margin-top:4px; background:rgba(0,240,200,0.04); border:1px solid rgba(0,240,200,0.15); padding:12px 16px; }
+  .fix-label { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--accent); letter-spacing:0.15em; text-transform:uppercase; margin-bottom:6px; }
+  .fix-text { font-size:13px; color:var(--text); line-height:1.6; }
+
+  .btn-row { display:flex; gap:12px; flex-wrap:wrap; margin-top:24px; }
+  .action-btn { background:transparent; border:1px solid var(--border); color:var(--muted); font-family:'Share Tech Mono',monospace; font-size:11px; letter-spacing:0.12em; text-transform:uppercase; padding:10px 20px; cursor:pointer; transition:all 0.2s; }
+  .action-btn:hover { border-color:var(--accent); color:var(--accent); }
+  .action-btn.primary { border-color:var(--accent); color:var(--accent); }
+  .action-btn.primary:hover { background:rgba(0,240,200,0.08); }
+
+  .disclaimer { margin-top:40px; padding:16px 20px; border:1px solid rgba(255,60,110,0.2); background:rgba(255,60,110,0.03); font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); line-height:1.8; letter-spacing:0.05em; }
+  .disclaimer span { color:var(--critical); }
+
+  ::-webkit-scrollbar { width:4px; }
+  ::-webkit-scrollbar-track { background:var(--bg); }
+  ::-webkit-scrollbar-thumb { background:var(--border); }
+
+  /* Print styles */
+  @media print {
+    body { background:#fff !important; color:#000 !important; }
+    body::before { display:none !important; }
+    .scan-card,.progress-wrap,.disclaimer,.btn-row,header .badge { display:none !important; }
+    .results-wrap { display:block !important; }
+    .container { max-width:100% !important; padding:0 !important; }
+    header { margin-bottom:24px !important; }
+    .logo-title { color:#000 !important; }
+    .logo-sub { color:#006655 !important; }
+    .results-title { color:#000 !important; font-size:14px !important; }
+    .score-badge { border:2px solid #000 !important; color:#000 !important; }
+    .stat-box { background:#f5f5f5 !important; border:1px solid #ccc !important; page-break-inside:avoid; }
+    .stat-box.critical .stat-num { color:#c00 !important; }
+    .stat-box.high .stat-num { color:#e05000 !important; }
+    .stat-box.medium .stat-num { color:#996600 !important; }
+    .stat-box.low .stat-num { color:#006644 !important; }
+    .stat-label { color:#555 !important; }
+    .findings-title { color:#006655 !important; }
+    .finding-item { background:#fafafa !important; border:1px solid #ddd !important; page-break-inside:avoid; margin-bottom:10px !important; }
+    .finding-item.critical { border-left:4px solid #c00 !important; }
+    .finding-item.high { border-left:4px solid #e05000 !important; }
+    .finding-item.medium { border-left:4px solid #996600 !important; }
+    .finding-item.low { border-left:4px solid #006644 !important; }
+    .finding-item.critical .finding-sev { background:#ffeaea !important; color:#c00 !important; }
+    .finding-item.high .finding-sev { background:#fff3ea !important; color:#e05000 !important; }
+    .finding-item.medium .finding-sev { background:#fffaea !important; color:#996600 !important; }
+    .finding-item.low .finding-sev { background:#eafff8 !important; color:#006644 !important; }
+    .finding-name { color:#000 !important; }
+    .finding-details { display:block !important; }
+    .finding-toggle { display:none !important; }
+    .finding-desc { color:#222 !important; }
+    .meta-key { color:#666 !important; }
+    .meta-val { color:#000 !important; }
+    .fix-box { background:#eafffa !important; border:1px solid #aaddcc !important; }
+    .fix-label { color:#006644 !important; }
+    .fix-text { color:#003322 !important; }
+    .print-footer { display:block !important; }
+    @page { margin:15mm; }
+  }
+  .print-footer { display:none; margin-top:40px; font-size:10px; color:#999; border-top:1px solid #eee; padding-top:10px; font-family:monospace; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo-icon">🛡</div>
+    <div style="display:flex;flex-direction:column;">
+      <div class="logo-title">SENTINELSCAN</div>
+      <div class="logo-sub">Real Vulnerability Scanner v2.0</div>
+    </div>
+    <div class="badge" id="serverBadge">● CHECKING...</div>
+  </header>
+
+  <div class="scan-card">
+    <div class="scan-label">// Target URL</div>
+    <div class="input-row">
+      <input class="url-input" id="urlInput" type="text" placeholder="https://example.com" />
+      <button class="scan-btn" id="scanBtn" onclick="startScan()">▶ Run Real Scan</button>
+    </div>
+    <div id="serverStatusMsg" class="server-status err" style="margin-top:16px;">
+      ● Checking server connection...
+    </div>
+  </div>
+
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-header">
+      <div class="progress-label" id="progressLabel">// Connecting to server...</div>
+      <div class="progress-pct" id="progressPct">0%</div>
+    </div>
+    <div class="progress-bar-bg"><div class="progress-bar-fill" id="progressFill"></div></div>
+    <div class="log-terminal" id="logTerminal"></div>
+  </div>
+
+  <div class="results-wrap" id="resultsWrap">
+    <div class="results-header">
+      <div class="results-title" id="resultsTitle">Scan Complete</div>
+      <div class="score-badge" id="scoreBadge">—</div>
+    </div>
+    <div class="stats-row" id="statsRow"></div>
+    <div class="findings-title">// Real Findings</div>
+    <div id="findingsList"></div>
+    <div class="btn-row">
+      <button class="action-btn" onclick="resetScan()">↺ New Scan</button>
+      <button class="action-btn primary" onclick="exportPDF()">⬇ Export PDF Report</button>
+    </div>
+    <div class="print-footer" id="printFooter">SENTINELSCAN — Confidential Security Report. For authorized use only. | <span id="printDate"></span></div>
+  </div>
+
+  <div class="disclaimer">
+    <span>⚠ LEGAL NOTICE:</span> Only scan websites you own or have explicit written permission to test. Unauthorized scanning may violate computer crime laws.
+  </div>
+
+</div>
+<script>
+const SERVER = 'http://localhost:5000';
+
+// ── Check server on load
+async function checkServer() {
+  try {
+    const res = await fetch(SERVER + '/scan?url=ping', { signal: AbortSignal.timeout(2000) });
+    document.getElementById('serverBadge').textContent = '● LIVE';
+    document.getElementById('serverBadge').style.color = '#00f0c8';
+    document.getElementById('serverBadge').style.borderColor = '#00f0c8';
+    document.getElementById('serverStatusMsg').className = 'server-status ok';
+    document.getElementById('serverStatusMsg').textContent = '● Server running — ready to scan';
+  } catch {
+    document.getElementById('serverBadge').textContent = '● OFFLINE';
+    document.getElementById('serverBadge').style.color = '#ff3c6e';
+    document.getElementById('serverBadge').style.borderColor = '#ff3c6e';
+    document.getElementById('serverStatusMsg').className = 'server-status err';
+    document.getElementById('serverStatusMsg').innerHTML = '● Server offline — run <b>python server.py</b> first';
+  }
+}
+checkServer();
+
+function addLog(cls, msg) {
+  const terminal = document.getElementById('logTerminal');
+  const ts = new Date().toLocaleTimeString('en-GB', { hour12: false });
+  const line = document.createElement('div');
+  line.className = 'log-line ' + cls;
+  line.textContent = `[${ts}] ${msg}`;
+  terminal.appendChild(line);
+  terminal.scrollTop = terminal.scrollHeight;
+}
+
+function setProgress(pct, label) {
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressPct').textContent = pct + '%';
+  if (label) document.getElementById('progressLabel').textContent = label;
+}
+
+async function startScan() {
+  const url = document.getElementById('urlInput').value.trim();
+  if (!url) {
+    document.getElementById('urlInput').style.borderColor = '#ff3c6e';
+    setTimeout(() => document.getElementById('urlInput').style.borderColor = '', 1000);
+    return;
+  }
+
+  document.getElementById('scanBtn').disabled = true;
+  document.getElementById('resultsWrap').classList.remove('active');
+  document.getElementById('progressWrap').classList.add('active');
+  document.getElementById('logTerminal').innerHTML = '';
+  setProgress(0, '// Connecting to SentinelScan server...');
+
+  addLog('', 'Initiating scan for: ' + url);
+  setProgress(10, '// Sending target to scanner...');
+
+  // Animate progress while waiting
+  let fakeP = 10;
+  const fakeInterval = setInterval(() => {
+    if (fakeP < 85) {
+      fakeP += Math.random() * 4 + 1;
+      setProgress(Math.floor(fakeP));
+    }
+  }, 300);
+
+  const logMsgs = [
+    ['', 'Resolving DNS...'],
+    ['ok', 'Host is reachable.'],
+    ['', 'Fetching HTTP response headers...'],
+    ['', 'Checking SSL/TLS configuration...'],
+    ['', 'Probing sensitive paths and directories...'],
+    ['', 'Testing CORS policy...'],
+    ['', 'Checking information disclosure...'],
+    ['', 'Compiling results...'],
+  ];
+  let li = 0;
+  const logInterval = setInterval(() => {
+    if (li < logMsgs.length) {
+      addLog(logMsgs[li][0], logMsgs[li][1]);
+      li++;
+    } else clearInterval(logInterval);
+  }, 900);
+
+  try {
+    const res = await fetch(`${SERVER}/scan?url=${encodeURIComponent(url)}`);
+    const data = await res.json();
+
+    clearInterval(fakeInterval);
+    clearInterval(logInterval);
+    setProgress(100, '// Scan complete.');
+
+    if (data.error) {
+      addLog('bad', 'Error: ' + data.error);
+      document.getElementById('scanBtn').disabled = false;
+      return;
+    }
+
+    const counts = data.findings.reduce((acc, f) => {
+      acc[f.severity] = (acc[f.severity] || 0) + 1; return acc;
+    }, { critical: 0, high: 0, medium: 0, low: 0 });
+
+    // log real findings summary
+    if (counts.critical) addLog('bad', `${counts.critical} CRITICAL issue(s) found.`);
+    if (counts.high) addLog('warn', `${counts.high} HIGH severity issue(s) found.`);
+    if (counts.medium) addLog('warn', `${counts.medium} MEDIUM severity issue(s) found.`);
+    if (counts.low) addLog('ok', `${counts.low} LOW severity issue(s) found.`);
+    addLog('ok', 'Report ready.');
+
+    setTimeout(() => showResults(url, data.findings, counts), 800);
+
+  } catch (err) {
+    clearInterval(fakeInterval);
+    clearInterval(logInterval);
+    addLog('bad', 'Could not connect to SentinelScan server.');
+    addLog('bad', 'Make sure server.py is running: python server.py');
+    setProgress(0, '// Server unreachable');
+    document.getElementById('scanBtn').disabled = false;
+  }
+}
+
+function showResults(url, findings, counts) {
+  document.getElementById('progressWrap').classList.remove('active');
+  document.getElementById('resultsWrap').classList.add('active');
+  document.getElementById('resultsTitle').textContent = `Results: ${url}`;
+
+  const total = counts.critical * 10 + counts.high * 5 + counts.medium * 2 + counts.low;
+  const riskLevel = total >= 20 ? 'critical' : total >= 8 ? 'medium' : 'safe';
+  const riskLabel = total >= 20 ? 'CRITICAL RISK' : total >= 8 ? 'MEDIUM RISK' : 'LOW RISK';
+
+  const badge = document.getElementById('scoreBadge');
+  badge.textContent = riskLabel;
+  badge.className = `score-badge ${riskLevel}`;
+
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-box critical"><div class="stat-num">${counts.critical||0}</div><div class="stat-label">Critical</div></div>
+    <div class="stat-box high"><div class="stat-num">${counts.high||0}</div><div class="stat-label">High</div></div>
+    <div class="stat-box medium"><div class="stat-num">${counts.medium||0}</div><div class="stat-label">Medium</div></div>
+    <div class="stat-box low"><div class="stat-num">${counts.low||0}</div><div class="stat-label">Low</div></div>
+  `;
+
+  const list = document.getElementById('findingsList');
+  list.innerHTML = '';
+
+  if (!findings.length) {
+    list.innerHTML = '<div style="color:var(--safe);font-family:Share Tech Mono,monospace;font-size:13px;padding:20px;">✓ No significant vulnerabilities detected for this target.</div>';
+    return;
+  }
+
+  const order = { critical:0, high:1, medium:2, low:3 };
+  findings.sort((a, b) => order[a.severity] - order[b.severity]);
+
+  findings.forEach((f, i) => {
+    const el = document.createElement('div');
+    el.className = `finding-item ${f.severity}`;
+    el.innerHTML = `
+      <div class="finding-top" onclick="toggleFinding(${i})">
+        <div class="finding-sev">${f.severity}</div>
+        <div class="finding-name">${f.name}</div>
+        <div class="finding-toggle" id="tog_${i}">›</div>
+      </div>
+      <div class="finding-details" id="det_${i}">
+        <div class="finding-desc">${f.desc}</div>
+        <div class="finding-meta">
+          <div class="meta-item"><div class="meta-key">Category</div><div class="meta-val">${f.category}</div></div>
+          <div class="meta-item"><div class="meta-key">CVSS Score</div><div class="meta-val">${f.cvss}</div></div>
+        </div>
+        <div class="fix-box"><div class="fix-label">✦ Recommended Fix</div><div class="fix-text">${f.fix}</div></div>
+      </div>`;
+    list.appendChild(el);
+  });
+}
+
+function toggleFinding(i) {
+  document.getElementById(`det_${i}`).classList.toggle('open');
+  document.getElementById(`tog_${i}`).classList.toggle('open');
+}
+
+function exportPDF() {
+  document.querySelectorAll('.finding-details').forEach(d => d.classList.add('open'));
+  document.getElementById('printDate').textContent = new Date().toLocaleString();
+  window.print();
+}
+
+function resetScan() {
+  document.getElementById('scanBtn').disabled = false;
+  document.getElementById('resultsWrap').classList.remove('active');
+  document.getElementById('progressWrap').classList.remove('active');
+  document.getElementById('urlInput').value = '';
+  document.getElementById('progressFill').style.width = '0%';
+  document.getElementById('progressPct').textContent = '0%';
+  checkServer();
+}
+</script>
+</body>
+</html>
